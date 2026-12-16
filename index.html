@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8">
+  <title>Moja šachová appka</title>
+  <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+  <style>
+    body { font-family: Arial; padding: 20px; background-color: #f4f4f9; margin: 0;}
+    h1 { text-align: center; }
+    .container { display: flex; gap: 20px; max-width: 1000px; margin: 0 auto; flex-wrap: wrap;}
+    .left-panel { flex: 1; min-width: 460px; text-align: center; }
+    .right-panel { width: 280px; background: #fff; border-radius: 8px; padding: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); height: fit-content;}
+    
+    #board { width: 440px; margin: 10px auto; box-shadow: 0 4px 8px rgba(0,0,0,0.2); }
+    
+    #turn { font-size: 18px; font-weight: bold; padding: 10px; background: #333; color: white; border-radius: 5px; margin-bottom: 10px; text-align: center; transition: background 0.3s;}
+    #vysledok { font-size: 18px; margin-top: 15px; font-weight: bold; color: #006600; min-height: 25px; }
+    #stav { font-size: 14px; color: #555; margin-top: 5px; font-weight: bold; min-height: 20px;}
+    #eval { font-size: 16px; color: #333; background: #e8f5e9; padding: 10px; border-radius: 4px; font-weight: bold; text-align: center; transition: color 0.3s;}
+    
+    button { padding: 10px 16px; font-size: 14px; cursor: pointer; margin: 4px; border-radius: 5px; border: 1px solid #333; background: #fff; transition: all 0.2s;}
+    button:hover { background: #e0e0e0; }
+    
+    .highlight-move {
+      box-shadow: inset 0 0 10px 5px #ffeb3b !important;
+      background-color: rgba(255, 235, 59, 0.4) !important;
+    }
+    
+    #history { max-height: 400px; overflow-y: auto; font-family: 'Courier New', monospace; font-size: 13px; line-height: 1.6; }
+    .move-pair { padding: 3px 0; border-bottom: 1px solid #eee; }
+    .move-num { color: #999; display: inline-block; width: 30px; font-weight: bold;}
+    
+    h3 { margin-top: 0; border-bottom: 2px solid #333; padding-bottom: 5px; font-size: 15px;}
+    
+    #chyba { color: red; font-weight: bold; margin-top: 20px; text-align: center;}
+  </style>
+</head>
+<body>
+  <h1>♟️ Moja šachová appka</h1>
+  
+  <div class="container">
+    <div class="left-panel">
+      <div id="turn">Načítavam...</div>
+      <div id="board"></div>
+      <div>
+        <button onclick="navrhniTah()">🎯 Navrhni ťah</button>
+        <button onclick="zahrajTahZaMna()" id="btnZahraj" style="display:none;">🤖 Zahraj za mňa</button>
+        <button onclick="undoMove()">↶ Vrátiť ťah</button>
+        <button onclick="resetHry()">🔄 Nová hra</button>
+      </div>
+      <p id="vysledok"></p>
+      <p id="stav" style="color: orange;">Načítavam engine...</p>
+    </div>
+    
+    <div class="right-panel">
+      <h3>📊 Hodnotenie pozície</h3>
+      <div id="eval">—</div>
+      
+      <h3 style="margin-top: 20px;">📜 História ťahov</h3>
+      <div id="history"><i>Žiadne ťahy</i></div>
+    </div>
+  </div>
+  
+  <p id="chyba"></p>
+
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js"></script>
+
+  <script>
+    const game = new Chess();
+    let currentBestMove = null;
+
+    // ========== ŠACHOVNICA ==========
+    function onDrop(source, target) {
+      $('.square-55d63').removeClass('highlight-move');
+      document.getElementById('btnZahraj').style.display = 'none';
+      document.getElementById('vysledok').textContent = '';
+      
+      const move = game.move({ from: source, to: target, promotion: 'q' });
+      
+      if (move === null) return 'snapback';
+      
+      // 🔧 KĽÚČOVÝ RIADOK – zosynchronizuje šachovnicu s hrou (rieši ROŠÁDU a EN PASSANT!)
+      board.position(game.fen());
+      
+      // Eval je teraz neaktuálny (pozícia sa zmenila)
+      document.getElementById('eval').textContent = '—';
+      document.getElementById('eval').style.color = '#333';
+      
+      updateUI();
+    }
+
+    const board = Chessboard('board', {
+      position: 'start',
+      draggable: true,
+      pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+      onDrop: onDrop
+    });
+
+    // ========== AKTUALIZÁCIA ROZHRANIA ==========
+    function updateUI() {
+      // Kto je na ťahu?
+      const jeBiely = game.turn() === 'w';
+      document.getElementById('turn').textContent = jeBiely ? '⚪ Bieli na ťahu' : '⚫ Čierni na ťahu';
+      document.getElementById('turn').style.background = jeBiely ? '#444' : '#222';
+      
+      // História ťahov
+      const history = game.history();
+      let html = '';
+      for (let i = 0; i < history.length; i += 2) {
+        const num = Math.floor(i/2) + 1;
+        const white = history[i] || '';
+        const black = history[i+1] || '';
+        html += `<div class="move-pair"><span class="move-num">${num}.</span> ${white} ${black}</div>`;
+      }
+      const histEl = document.getElementById('history');
+      histEl.innerHTML = html || '<i>Žiadne ťahy</i>';
+      histEl.scrollTop = histEl.scrollHeight; // auto-scroll na koniec
+      
+      // Koniec hry?
+      if (game.game_over()) {
+        let koniec = '';
+        if (game.in_checkmate()) {
+          koniec = game.turn() === 'w' ? '🏆 Mat! Čierni vyhrali' : '🏆 Mat! Bieli vyhrali';
+        } else if (game.in_stalemate()) {
+          koniec = '🤝 Patová situácia – remíza';
+        } else if (game.in_draw()) {
+          koniec = '🤝 Remíza';
+        }
+        document.getElementById('vysledok').textContent = koniec;
+      }
+    }
+
+    // ========== ENGINE ==========
+    let engineReady = false;
+    const stockfish = new Worker('stockfish.js');
+
+    stockfish.onerror = function() {
+      document.getElementById('chyba').textContent = '❌ Engine zlyhal. Skontroluj súbory stockfish.js a stockfish.wasm v priečinku.';
+      document.getElementById('stav').style.color = 'red';
+      document.getElementById('stav').textContent = 'Engine zlyhal.';
+    };
+
+    stockfish.onmessage = function(e) {
+      const msg = e.data;
+      
+      if (msg === 'uciok') {
+        engineReady = true;
+        document.getElementById('stav').style.color = 'green';
+        document.getElementById('stav').textContent = '✅ Engine pripravený';
+        stockfish.postMessage('isready');
+      }
+      
+      // Zachytávame hodnotenie (eval) z každej informácie o hĺbke
+      if (msg.startsWith('info') && msg.includes('score')) {
+        const depthMatch = msg.match(/depth (\d+)/);
+        const cpMatch = msg.match(/score cp (-?\d+)/);
+        const mateMatch = msg.match(/score mate (-?\d+)/);
+        
+        if (cpMatch) {
+          let cp = parseInt(cpMatch[1]);
+          if (game.turn() === 'b') cp = -cp;  // Prepočet na pohľad bielych
+          const pawns = (cp / 100).toFixed(2);
+          const prefix = cp > 0 ? '+' : '';
+          document.getElementById('eval').textContent = prefix + pawns + ' (hĺbka ' + (depthMatch ? depthMatch[1] : '?') + ')';
+          document.getElementById('eval').style.color = cp > 50 ? '#006600' : (cp < -50 ? '#cc0000' : '#333');
+        } else if (mateMatch) {
+          let mate = parseInt(mateMatch[1]);
+          if (game.turn() === 'b') mate = -mate;
+          document.getElementById('eval').textContent = 'Mat za ' + Math.abs(mate) + (mate > 0 ? ' (Bieli vyhrávajú)' : ' (Čierni vyhrávajú)');
+          document.getElementById('eval').style.color = mate > 0 ? '#006600' : '#cc0000';
+        }
+      }
+      
+      if (msg.startsWith('bestmove')) {
+        const najlepsiTah = msg.split(' ')[1];
+        if (najlepsiTah === '(none)') return;
+        
+        currentBestMove = najlepsiTah;
+        const start = najlepsiTah.substring(0, 2);
+        const ciel = najlepsiTah.substring(2, 4);
+        
+        // Preložíme ťah do ľudskej reči
+        const nazvy = { 'K':'Kráľ', 'Q':'Dáma', 'R':'Veža', 'B':'Strelec', 'N':'Jazdec', 'P':'Pešiak' };
+        const figurka = game.get(start);
+        const nazov = figurka ? (nazvy[figurka.type] || '') : '';
+        const jeRosada = (figurka && figurka.type === 'k' && Math.abs(start.charCodeAt(0) - ciel.charCodeAt(0)) > 1);
+        
+        const popis = jeRosada ? 'Rošáda' : (nazov + ' z ' + start + ' na ' + ciel);
+        
+        document.getElementById('vysledok').textContent = '👉 ' + popis + ' (' + najlepsiTah + ')';
+        document.getElementById('stav').textContent = 'Analýza hotová';
+
+        $('.square-' + start).addClass('highlight-move');
+        $('.square-' + ciel).addClass('highlight-move');
+        document.getElementById('btnZahraj').style.display = 'inline-block';
+      }
+    };
+
+    stockfish.postMessage('uci');
+
+    // ========== TLAČIDLÁ ==========
+    function navrhniTah() {
+      if (!engineReady) {
+        document.getElementById('stav').textContent = '⏳ Engine sa ešte načítava...';
+        return;
+      }
+      if (game.game_over()) {
+        document.getElementById('vysledok').textContent = 'Hra sa už skončila.';
+        return;
+      }
+
+      document.getElementById('vysledok').textContent = '🤔 Počítam...';
+      document.getElementById('stav').textContent = 'Analyzujem...';
+      document.getElementById('btnZahraj').style.display = 'none';
+      $('.square-55d63').removeClass('highlight-move');
+
+      stockfish.postMessage('position fen ' + game.fen());
+      stockfish.postMessage('go depth 15');
+    }
+
+    function zahrajTahZaMna() {
+      if (!currentBestMove) return;
+      
+      const start = currentBestMove.substring(0, 2);
+      const ciel = currentBestMove.substring(2, 4);
+      const povysenie = currentBestMove.length > 4 ? currentBestMove[4] : 'q';
+
+      game.move({ from: start, to: ciel, promotion: povysenie });
+      board.position(game.fen());  // <-- aj tu synchro!
+      
+      currentBestMove = null;
+      document.getElementById('btnZahraj').style.display = 'none';
+      $('.square-55d63').removeClass('highlight-move');
+      document.getElementById('vysledok').textContent = 'Ťah zahraný.';
+      document.getElementById('eval').textContent = '—';
+      document.getElementById('eval').style.color = '#333';
+      updateUI();
+    }
+
+    function undoMove() {
+      const move = game.undo();
+      if (!move) return;
+      
+      board.position(game.fen());
+      currentBestMove = null;
+      document.getElementById('btnZahraj').style.display = 'none';
+      $('.square-55d63').removeClass('highlight-move');
+      document.getElementById('vysledok').textContent = 'Ťah vrátený späť.';
+      document.getElementById('eval').textContent = '—';
+      document.getElementById('eval').style.color = '#333';
+      updateUI();
+    }
+
+    function resetHry() {
+      game.reset();
+      board.start();
+      currentBestMove = null;
+      document.getElementById('vysledok').textContent = '';
+      document.getElementById('stav').textContent = 'Nová hra pripravená.';
+      document.getElementById('stav').style.color = 'green';
+      document.getElementById('eval').textContent = '—';
+      document.getElementById('eval').style.color = '#333';
+      document.getElementById('btnZahraj').style.display = 'none';
+      $('.square-55d63').removeClass('highlight-move');
+      updateUI();
+    }
+
+    // Inicializácia
+    updateUI();
+  </script>
+</body>
+</html>
